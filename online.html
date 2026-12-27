@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Online | ECHOS OF ASTERFALL</title>
+<meta name="description" content="The state of online play in Echos of Asterfall: what already works in tests, what comes later, and how joining will work.">
+<meta name="theme-color" content="#040716">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ECHOS OF ASTERFALL">
+<meta property="og:title" content="Online | ECHOS OF ASTERFALL">
+<meta property="og:description" content="The state of online play in Echos of Asterfall: what already works in tests, what comes later, and how joining will work.">
+
+<link rel="icon" href="img/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="img/icon.png">
+<script src="js/start.js"></script>
+<link rel="stylesheet" href="css/site.css"><link rel="stylesheet" href="css/epic.css">
+</head>
+<body>
+<p class="no-design">The design files are missing next to this page. If you opened it inside a ZIP file: close it, right-click the ZIP, choose Extract All, and open index.html in the new folder.</p>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+<a class="top__name" href="index.html" aria-label="ECHOS OF ASTERFALL, home">Ech<b>o</b>s of As<span class="r">t</span>erfall</a>
+<button class="menu" type="button" aria-expanded="false" aria-controls="nav" aria-label="Open menu"><span></span></button>
+<nav class="nav" id="nav" aria-label="Main"><a href="game.html">Game</a><a href="online.html" aria-current=page>Online</a><a href="news.html">News</a><a href="help.html">Help</a><a href="community.html">Community</a><a class="btn btn--small" href="download.html">Download</a></nav>
+</header>
+<main id="main" tabindex="-1">
+<section class="plate page-head"><img src="img/city-night-1920.webp" srcset="img/city-night-960.webp 960w, img/city-night-1920.webp 1920w" sizes="100vw" width="1920" height="1080" alt="" fetchpriority=high decoding="async" data-plate><div class="wrap"><div class="flow"><h1 class="foil">Online play</h1><p>Meet in the city. Fight in the arena. In testing.</p></div></div></section>
+<section class="band wrap"><h2 class="foil">How far it is</h2><p>Several games already play together on our own computers. A test between two homes comes next, so there is no public server yet.</p>
+<ul class="states"><li><h3>The online city</h3><p>Walk around with other players, use gestures, meet at the big tree.</p><span class="state">Works in tests</span></li><li><h3>Matches</h3><p>1v1, 2v2 and 3v3. The first team with two rounds wins.</p><span class="state">Works in tests</span></li><li><h3>Ranks</h3><p>Bronze to Grandmaster, separate for every mode.</p><span class="state">Works in tests</span></li><li><h3>Friends and chat</h3><p>Friend requests, parties, and a chat that stops phone numbers and addresses.</p><span class="state">Works in tests</span></li><li><h3>Sword shop</h3><p>Paid with coins from the game. Every sword hits equally hard.</p><span class="state">Works in tests</span></li><li><h3>Public server</h3><p>Opens after the internet test.</p><span class="state state--later">Not open yet</span></li><li><h3>Voice chat, clubs, online quests, tournaments</h3><p>Ideas for later. Nothing of this can be played today.</p><span class="state state--later">Planned</span></li></ul></section>
+<section class="plate"><img src="img/duel-arena-1280.webp" srcset="img/duel-arena-960.webp 960w, img/duel-arena-1280.webp 1280w" sizes="100vw" width="1920" height="1080" alt="Two test heroes face each other in the 1v1 arena" loading=lazy decoding="async" data-plate><div class="wrap"><div class="flow" data-in="left"><h2 class="foil">How a 1v1 works</h2><p>Win two rounds and the match is yours. A round lasts 90 seconds at most.</p><p>Left mouse button to attack, <kbd>V</kbd> to block, <kbd>Q</kbd> to roll away.</p></div></div></section>
+<section class="band wrap"><div class="two"><div data-in="left"><h2 class="foil">How you will join</h2><p>These steps are already in the game. They will work for everybody when the public server opens.</p><ol class="steps"><li><p>Start the game and choose Online Multiplayer.</p></li><li><p>Make an online hero. It is separate from your adventure.</p></li><li><p>Pick a server and choose Join server.</p></li><li><p>Press <kbd>Tab</kbd> in the city, then Play, and choose 1v1, 2v2 or 3v3.</p></li></ol></div>
+<div data-in="right" class="flow"><h2 class="foil">Staying safe</h2><p>Use a hero name, never your real name. Do not tell anybody your address, school, phone number or passwords.</p><p>You can block or report a player on the player card, which opens with <kbd>E</kbd>.</p><p>The server decides about hits, coins and ranks, so a changed game file does not help anybody win.</p></div></div></section>
+</main>
+<footer class="foot"><div class="foot__in">
+<div class="flow"><p class="foot__name foil">Echos of Asterfall</p><p>An original fantasy adventure, in development. All pictures on this site come from the prototype.</p></div>
+<nav aria-label="Footer"><a href="game.html">Game</a><a href="online.html">Online</a><a href="news.html">News</a><a href="help.html">Help</a><a href="community.html">Community</a><a href="download.html">Download</a><a href="help.html#privacy">Privacy</a></nav>
+</div></footer>
+<canvas id="embers" aria-hidden="true"></canvas>
+<div class="sound" role="group" aria-label="Sound"><button class="sound__switch" type="button" aria-pressed="false"><span class="sound__bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="sound__word">Sound off</span></button><label class="sound__volume" hidden><span class="sound__label">Volume</span><input type="range" min="0" max="100" step="5" value="60"></label></div>
+<script src="js/sound.js" defer></script><script src="js/site.js" defer></script>
+</body>
+</html>
