@@ -131,8 +131,30 @@
   });
 
   // ------------------------------------------------------------ downloads: a button only works when every fact about a real file is there
-  const ready = d => !!d && d.ready === true && /^(https:\/\/\S+|downloads\/[\w.-]+)$/.test(d.link || "") && !!d.version && !!d.released && d.sizeMB > 0 && /^[a-f0-9]{64}$/i.test(d.sha256 || "");
+  const ready = d => !!d && d.ready === true && (/^(https:\/\/\S+|downloads\/[\w.-]+)$/.test(d.link || "") || (Array.isArray(d.parts) && d.parts.length > 0 && !!d.file)) && !!d.version && !!d.released && d.sizeMB > 0 && /^[a-f0-9]{64}$/i.test(d.sha256 || "");
   window.ASTERFALL_IS_READY = ready;
+  // The game is stored in pieces, because the free host takes only files under 100 MB. The page loads them, checks each one and saves one normal ZIP.
+  const fetchGame = async (d, button, text) => {
+    if (button.dataset.busy) return; button.dataset.busy = "1"; button.setAttribute("aria-disabled", "true");
+    const total = d.parts.reduce((n, p) => n + p.size, 0), done = []; let have = 0, shown = -1;
+    const leave = e => { e.preventDefault(); }; window.addEventListener("beforeunload", leave);
+    const show = n => { const c = Math.floor(n / total * 100); if (c === shown) return; shown = c; button.textContent = "Loading " + c + "%"; if (c % 10 === 0) text.textContent = "Loading the game: " + c + "%. Keep this page open."; };
+    try {
+      for (const p of d.parts) {
+        let good = null;
+        for (let go = 0; go < 3 && !good; go++) try {
+          const r = await fetch(p.file, go ? { cache: "reload" } : {}); if (!r.ok || !r.body) throw Error("part"); const bits = [], rd = r.body.getReader(); let n = 0;
+          for (;;) { const x = await rd.read(); if (x.done) break; bits.push(x.value); n += x.value.length; show(have + Math.min(n, p.size)); }
+          const b = new Blob(bits), h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await b.arrayBuffer()))].map(v => v.toString(16).padStart(2, "0")).join("");
+          if (b.size !== p.size || h !== p.sha256) throw Error("check"); good = b;
+        } catch (e) { if (go === 2) throw e; await new Promise(f => setTimeout(f, 1500)); }
+        done.push(good); have += p.size;
+      }
+      const u = URL.createObjectURL(new Blob(done, { type: "application/zip" })), a = el("a"); a.href = u; a.download = d.file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 300000);
+      text.textContent = "Complete and checked. " + d.file + " is in your Downloads folder."; button.textContent = "Download again";
+    } catch { text.textContent = "The download stopped. Check your internet connection and press the button again."; button.textContent = "Try again"; }
+    window.removeEventListener("beforeunload", leave); delete button.dataset.busy; button.removeAttribute("aria-disabled");
+  };
   safe("downloads", () => {
     const all = window.ASTERFALL_DOWNLOADS;
     for (const box of $$("[data-platform]")) {
@@ -141,7 +163,8 @@
       const rows = [["Works on", d.system], ["Game version", ok ? d.version : ""], ["Released", ok ? day(d.released) : ""], ["File size", ok ? (d.sizeMB >= 1000 ? (d.sizeMB / 1000).toFixed(2) + " GB" : d.sizeMB + " MB") : ""]]; if (ok) rows.push(["Check code (SHA-256)", d.sha256]);
       data.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v || "To be announced")])); note.textContent = d.note || "";
       state.textContent = ok ? "Available now" : "Not released yet"; state.classList.toggle("state--open", ok); state.classList.toggle("state--later", !ok);
-      if (ok) { const l = el("a", b.className, "Download for " + d.name); l.href = d.link; l.dataset.sound = "download"; b.replaceWith(l); }
+      if (ok && !d.link) { const l = el("button", b.className, "Download for " + d.name), t = el("p", "small"); l.type = "button"; l.dataset.sound = "download"; t.setAttribute("role", "status"); b.replaceWith(l); l.after(t); l.addEventListener("click", () => fetchGame(d, l, t)); }
+      else if (ok) { const l = el("a", b.className, "Download for " + d.name); l.href = d.link; l.dataset.sound = "download"; b.replaceWith(l); }
       else { b.textContent = d.name + ": coming later"; b.addEventListener("click", () => { play("locked"); box.classList.remove("is-shut"); void box.offsetWidth; box.classList.add("is-shut"); note.textContent = "Still locked. " + (d.note || ""); note.setAttribute("role", "status"); }); }
     }
     for (const x of $$("[data-if-released]")) x.hidden = (x.dataset.ifReleased === "yes") !== (!!all && Object.values(all).some(ready));
