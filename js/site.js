@@ -133,27 +133,73 @@
   // ------------------------------------------------------------ downloads: a button only works when every fact about a real file is there
   const ready = d => !!d && d.ready === true && (/^(https:\/\/\S+|downloads\/[\w.-]+)$/.test(d.link || "") || (Array.isArray(d.parts) && d.parts.length > 0 && !!d.file)) && !!d.version && !!d.released && d.sizeMB > 0 && /^[a-f0-9]{64}$/i.test(d.sha256 || "");
   window.ASTERFALL_IS_READY = ready;
-  // The game is stored in pieces, because the free host takes only files under 100 MB. The page loads them, checks each one and saves one normal ZIP.
-  const fetchGame = async (d, button, text) => {
-    if (button.dataset.busy) return; button.dataset.busy = "1"; button.setAttribute("aria-disabled", "true");
-    const total = d.parts.reduce((n, p) => n + p.size, 0), done = []; let have = 0, shown = -1;
-    const leave = e => { e.preventDefault(); }; window.addEventListener("beforeunload", leave);
-    const show = n => { const c = Math.floor(n / total * 100); if (c === shown) return; shown = c; button.textContent = "Loading " + c + "%"; if (c % 10 === 0) text.textContent = "Loading the game: " + c + "%. Keep this page open."; };
-    try {
-      for (const p of d.parts) {
-        let good = null;
-        for (let go = 0; go < 3 && !good; go++) try {
-          const r = await fetch(p.file, go ? { cache: "reload" } : {}); if (!r.ok || !r.body) throw Error("part"); const bits = [], rd = r.body.getReader(); let n = 0;
-          for (;;) { const x = await rd.read(); if (x.done) break; bits.push(x.value); n += x.value.length; show(have + Math.min(n, p.size)); }
-          const b = new Blob(bits), h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await b.arrayBuffer()))].map(v => v.toString(16).padStart(2, "0")).join("");
-          if (b.size !== p.size || h !== p.sha256) throw Error("check"); good = b;
-        } catch (e) { if (go === 2) throw e; await new Promise(f => setTimeout(f, 1500)); }
-        done.push(good); have += p.size;
+  // The game is stored in pieces, because the free host takes only files under 100 MB. Five requests run at the same time, each for a small block.
+  // Every block is checked and kept in the browser's cache (on disk), so a stopped download goes on later. At the end each piece is checked again and all become one normal ZIP.
+  const LINES = 5, STALL = 15000, TRIES = 7, STORE = "asterfall-game-";
+  const fetchGame = (d, button, text) => {
+    const name = STORE + d.version, total = d.parts.reduce((n, p) => n + p.size, 0), list = [], mb = n => (n / 1e6).toFixed(n < 1e7 ? 1 : 0), wait = ms => new Promise(f => setTimeout(f, ms));
+    const deep = Math.max(...d.parts.map(p => p.blocks.length));
+    for (let k = 0; k < deep; k++) d.parts.forEach((p, i) => { if (k < p.blocks.length) list.push({ i, k, p, from: k * d.block, size: Math.min(d.block, p.size - k * d.block), sha: p.blocks[k], got: 0, blob: null }); });
+    const key = b => new URL(b.p.file + "?block=" + b.k + "&check=" + b.sha.slice(0, 16), location.href).href;
+    const sha = async x => [...new Uint8Array(await crypto.subtle.digest("SHA-256", x))].map(v => v.toString(16).padStart(2, "0")).join("");
+    let store = null, busy = false, keepOpen = null, lastUrl = "";
+    const have = () => list.reduce((n, b) => n + b.got, 0);
+    const opened = (async () => {
+      try {
+        if (!self.caches) return; for (const n of await caches.keys()) if (n.startsWith(STORE) && (n !== name || localStorage.getItem(STORE + "saved") === "1")) await caches.delete(n);
+        localStorage.removeItem(STORE + "saved"); store = await caches.open(name); const kept = new Set((await store.keys()).map(r => r.url)); for (const b of list) if (kept.has(key(b))) b.got = b.size;
+        const n = have(); if (n && !busy) { button.textContent = "Continue the download"; text.textContent = mb(n) + " of " + mb(total) + " MB are already on this computer."; }
+      } catch { store = null; }
+    })();
+    const load = async (b, line, stop) => {
+      const bits = []; let n = 0;
+      for (let go = 0; ; go++) {
+        if (stop.signal.aborted) throw Error("stopped");
+        // the last two lines use the host's second address, which is a connection of its own; after a failure the other address is tried
+        const second = d.mirror && (line >= LINES - 2) !== (go % 2 === 1), c = new AbortController(), end = () => c.abort(); stop.signal.addEventListener("abort", end); let t = setTimeout(end, STALL);
+        try {
+          const at = b.from + n, r = await fetch((second ? d.mirror : "") + b.p.file, { headers: { Range: "bytes=" + at + "-" + (b.from + b.size - 1) }, cache: "no-store", signal: c.signal });
+          if (!r.ok || !r.body) throw Error("answer " + r.status); let skip = r.status === 206 ? 0 : at; const rd = r.body.getReader();
+          while (n < b.size) {
+            const x = await rd.read(); if (x.done) break; clearTimeout(t); t = setTimeout(end, STALL); let v = x.value;
+            if (skip) { const s = Math.min(skip, v.length); skip -= s; v = v.subarray(s); } if (v.length > b.size - n) v = v.slice(0, b.size - n);
+            if (v.length) { bits.push(v); n += v.length; b.got = n; moved(v.length); }
+          }
+          c.abort(); if (n < b.size) throw Error("short");
+          const blob = new Blob(bits); if (await sha(await blob.arrayBuffer()) !== b.sha) { bits.length = 0; n = b.got = 0; throw Error("check"); }
+          bits.length = 0; if (store) try { await store.put(key(b), new Response(blob)); return; } catch { /* no room in the cache: keep it here */ } b.blob = blob; return;
+        } catch (e) { if (stop.signal.aborted || go + 1 >= TRIES) { b.got = 0; throw e; } await wait(Math.min(8000, 500 * 2 ** go)); }
+        finally { clearTimeout(t); stop.signal.removeEventListener("abort", end); }
       }
-      const u = URL.createObjectURL(new Blob(done, { type: "application/zip" })), a = el("a"); a.href = u; a.download = d.file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 300000);
-      text.textContent = "Complete and checked. " + d.file + " is in your Downloads folder."; button.textContent = "Download again";
-    } catch { text.textContent = "The download stopped. Check your internet connection and press the button again."; button.textContent = "Try again"; }
-    window.removeEventListener("beforeunload", leave); delete button.dataset.busy; button.removeAttribute("aria-disabled");
+    };
+    const piece = async b => b.blob || (store && await store.match(key(b)).then(r => r && r.blob())) || null;
+    let marks = [], sum = 0; const moved = n => { sum += n; };
+    const show = () => {
+      const now = performance.now(), n = have(); marks.push([now, sum]); while (marks.length > 2 && now - marks[0][0] > 5000) marks.shift();
+      const s = (now - marks[0][0]) / 1000, speed = s > .4 ? (sum - marks[0][1]) / s / 1e6 : 0, c = Math.min(99, Math.floor(n / total * 100));
+      button.textContent = "Loading " + c + "%"; text.textContent = mb(n) + " of " + mb(total) + " MB, " + (speed < 10 ? speed.toFixed(1) : speed.toFixed(0)) + " MB/s. Keep this page open.";
+    };
+    button.addEventListener("click", async () => {
+      if (busy) return; busy = true; button.setAttribute("aria-disabled", "true"); text.setAttribute("aria-live", "off"); button.textContent = "Loading"; await opened;
+      const leave = e => { e.preventDefault(); }; window.addEventListener("beforeunload", leave); marks = []; sum = 0; const clock = setInterval(show, 500); show(); let ended = "";
+      try {
+        for (let round = 0; ; round++) {
+          const todo = list.filter(b => b.got < b.size), stop = new AbortController(); let bad = null;
+          await Promise.all(Array.from({ length: LINES }, async (_, line) => { while (todo.length && !bad) { try { await load(todo.shift(), line, stop); } catch (e) { bad = bad || e; stop.abort(); } } })); if (bad) throw bad;
+          const whole = []; let again = false;
+          for (let i = 0; i < d.parts.length; i++) {
+            const mine = list.filter(b => b.i === i), blobs = []; for (const b of mine) blobs.push(await piece(b)); const one = blobs.every(Boolean) ? new Blob(blobs) : null;
+            if (one && one.size === d.parts[i].size && await sha(await one.arrayBuffer()) === d.parts[i].sha256) { whole.push(one); continue; }
+            again = true; for (const b of mine) { b.got = 0; b.blob = null; if (store) await store.delete(key(b)); }
+          }
+          if (again) { if (round) throw Error("check"); continue; }
+          if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = URL.createObjectURL(new Blob(whole, { type: "application/zip" })); const a = el("a"); a.href = lastUrl; a.download = d.file; document.body.append(a); a.click(); a.remove(); break;
+        }
+        try { localStorage.setItem(STORE + "saved", "1"); } catch { /* fine */ } // the kept blocks are thrown away at the next visit
+        ended = "Complete and checked. " + d.file + " is in your Downloads folder."; button.textContent = "Save it again";
+      } catch (e) { console.warn("download", e); ended = "The download stopped at " + mb(have()) + " of " + mb(total) + " MB. " + (store ? "Finished blocks are kept. " : "") + "Check your internet connection and press the button."; button.textContent = "Continue the download"; }
+      clearInterval(clock); text.setAttribute("aria-live", "polite"); text.textContent = ended; window.removeEventListener("beforeunload", leave); button.removeAttribute("aria-disabled"); busy = false;
+    });
   };
   safe("downloads", () => {
     const all = window.ASTERFALL_DOWNLOADS;
@@ -163,7 +209,7 @@
       const rows = [["Works on", d.system], ["Game version", ok ? d.version : ""], ["Released", ok ? day(d.released) : ""], ["File size", ok ? (d.sizeMB >= 1000 ? (d.sizeMB / 1000).toFixed(2) + " GB" : d.sizeMB + " MB") : ""]]; if (ok) rows.push(["Check code (SHA-256)", d.sha256]);
       data.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v || "To be announced")])); note.textContent = d.note || "";
       state.textContent = ok ? "Available now" : "Not released yet"; state.classList.toggle("state--open", ok); state.classList.toggle("state--later", !ok);
-      if (ok && !d.link) { const l = el("button", b.className, "Download for " + d.name), t = el("p", "small"); l.type = "button"; l.dataset.sound = "download"; t.setAttribute("role", "status"); b.replaceWith(l); l.after(t); l.addEventListener("click", () => fetchGame(d, l, t)); }
+      if (ok && !d.link) { const l = el("button", b.className, "Download for " + d.name), t = el("p", "small"); l.type = "button"; l.dataset.sound = "download"; t.setAttribute("role", "status"); b.replaceWith(l); l.after(t); fetchGame(d, l, t); }
       else if (ok) { const l = el("a", b.className, "Download for " + d.name); l.href = d.link; l.dataset.sound = "download"; b.replaceWith(l); }
       else { b.textContent = d.name + ": coming later"; b.addEventListener("click", () => { play("locked"); box.classList.remove("is-shut"); void box.offsetWidth; box.classList.add("is-shut"); note.textContent = "Still locked. " + (d.note || ""); note.setAttribute("role", "status"); }); }
     }
